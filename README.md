@@ -76,9 +76,69 @@ Các đường dẫn trên có prefix `/api/v1`. Lớp `src/api/client.ts` đổ
 - Dữ liệu cũ trong localStorage không được tự chuyển sang database. Nút đặt lại demo đã thay bằng tải lại dữ liệu, không xóa database.
 - Deadline trên frontend tính theo ngày hiện tại thay vì ngày cố định của bản demo.
 
+## Kết nối với hệ thống Multi-Agent (thư mục `agents`)
+
+Website không tự gọi LLM. Mọi việc trích luật đều do công cụ `scholarship_admin` trong `D:\thanhtuyen\agents` làm: Extractor (LLM), Python kiểm tra và Critic (LLM). Backend chỉ chạy công cụ này như một chương trình con, đọc kết quả từ file, rồi đưa bản đã duyệt vào PostgreSQL. Frontend chỉ nói chuyện với backend qua `/api/v1`, không bao giờ gọi thẳng vào `agents`.
+
+```
+Frontend (React)  ──/api/v1──▶  Backend (FastAPI)  ──subprocess──▶  agents: python -m scholarship_admin
+      ▲                              │   ▲                               │ Extractor → Python → Critic
+      │                              │   └──── đọc draft.json, log ◀─────┘ ghi data/catalog/drafts/<id>/
+      └──── GET /scholarships ◀── PostgreSQL ◀── duyệt: approved.json → import_scholarships
+```
+
+### Cấu hình
+
+Trong `backend/.env` (chỉ cần khi `agents` không nằm cạnh thư mục `antigravity`):
+
+```env
+AGENTS_DIR=D:\thanhtuyen\agents
+AGENTS_PYTHON=D:\thanhtuyen\agents\.venv\Scripts\python.exe
+EXTRACTION_TIMEOUT_MINUTES=45
+```
+
+- Mặc định backend tìm `agents` cạnh `antigravity` và dùng `agents/.venv`.
+- Khóa Gemini nằm trong `agents/.env`, không nằm trong backend. Backend xóa `DATABASE_URL`, `PYTHONPATH` khỏi môi trường trước khi chạy công cụ.
+- Cài `agents` một lần: `cd D:\thanhtuyen\agents`, tạo `.venv`, cài theo README của `agents`.
+- Kiểm tra nhanh: `D:\thanhtuyen\agents\.venv\Scripts\python.exe -m scholarship_admin list`. Lệnh chạy được thì backend cũng gọi được.
+
+### Luồng một học bổng, từ lúc gửi đến lúc sinh viên thấy
+
+1. **Gửi nguồn.** Sinh viên bấm **Đề xuất học bổng** (`POST /submissions`), hoặc quản trị viên bấm **Thêm học bổng** trên trang Quản trị (`POST /admin/drafts`). Gửi một link hoặc một file PDF. Backend lưu vào bảng `scholarship_submissions` với trạng thái `queued`.
+2. **Chạy Multi-Agent ở nền.** Một luồng nền của backend lấy từng học bổng theo thứ tự và chạy:
+   ```
+   python -m scholarship_admin add --url=<link> | --file=<pdf> --id=<mã> [--submitted] --replace
+   ```
+   trong thư mục `agents`. Công cụ tự chọn số agent (`--critic auto`):
+   - Học bổng đơn giản: Extractor trích luật, Python kiểm tra và nhắc lại tối đa 2 vòng.
+   - Học bổng phức tạp (từ 2 câu điều kiện có “hoặc”, “trừ”, “nếu”, “or”, “unless”, “except”… trở lên): chạy thêm Critic đọc độc lập và phản biện, Extractor trả lời từng góp ý.
+3. **Theo dõi tiến trình.** Mọi dòng công cụ in ra được ghi vào `backend/uploads/extraction_logs/<mã>.log`. Trang Quản trị gọi `GET /admin/drafts` 10 giây một lần và hiện bước đang chạy (Extractor, Python kiểm tra, Critic đối chiếu…). Quá `EXTRACTION_TIMEOUT_MINUTES` thì dừng và báo lỗi, có nút **Chạy lại** (`POST /admin/drafts/{id}/retry`). Tắt server giữa chừng thì lần chạy sau tự làm tiếp.
+4. **Bản nháp.** Chạy xong, công cụ ghi `agents/data/catalog/drafts/<mã>/draft.json`, gồm bộ luật, cây AND/OR, câu trích, cuộc trao đổi giữa hai agent và các điểm cần xem. Backend đọc bản nháp qua lệnh `scholarship_admin export <mã>` (`GET /admin/drafts/{id}`), nên trang Quản trị và dòng lệnh luôn thấy cùng một dữ liệu. Ở bước này chưa có gì hiện cho sinh viên.
+5. **Quản trị viên kiểm tra và sửa.** Trang Quản trị (`#quan-tri`, chỉ tài khoản admin) hiện luật cạnh câu nguồn, cuộc trò chuyện giữa hai agent và các điểm cần xem. Mỗi thao tác sửa là một lệnh của công cụ:
+   - Nhập thông tin nguồn không có (hạn nộp, loại tài trợ, quốc gia…): `POST /admin/drafts/{id}/fields` → `scholarship_admin set`.
+   - Chuyển một luật sang “người xét” hoặc xóa luật: `POST /admin/drafts/{id}/rules/{rule_id}` → `scholarship_admin rule`.
+6. **Duyệt và đưa lên website.** `POST /admin/drafts/{id}/approve`:
+   - Backend kiểm tra trước học bổng có đủ thông tin để hiện không (tên, đơn vị, quốc gia, hạn nộp, loại tài trợ, bậc học). Thiếu thì từ chối duyệt và báo ô nào cần điền.
+   - Đủ thì chạy `scholarship_admin approve`; công cụ chặn nếu bản nháp còn lỗi, còn điểm cần xem chưa đánh dấu đã đọc, hoặc học bổng do sinh viên gửi mà chưa đánh dấu đã kiểm tra nguồn.
+   - Công cụ ghi bản duyệt vào `agents/data/catalog/approved.json`, rồi backend nhập ngay bản đó vào bảng `scholarships` (cùng mã với `python -m app.import_scholarships`). Sinh viên thấy học bổng ở lần tải dữ liệu tiếp theo.
+7. **Từ chối.** `POST /admin/drafts/{id}/reject` ghi lý do vào bản nháp và gỡ học bổng khỏi website nếu đang hiện. Sinh viên đã gửi học bổng đọc được lý do ở mục **Đề xuất học bổng**.
+
+Mọi thao tác duyệt, sửa, từ chối được ghi vào bảng `admin_actions` (ai làm, lúc nào, làm gì) và hiện ở mục **Lịch sử thao tác**.
+
+### Khi có lỗi
+
+| Hiện tượng | Nguyên nhân thường gặp | Cách xử lý |
+|---|---|---|
+| “Không tìm thấy công cụ trích xuất” | Sai `AGENTS_DIR` hoặc `AGENTS_PYTHON` | Sửa `backend/.env`, khởi động lại backend |
+| Đứng lâu ở một bước rồi báo quá giờ | Tài liệu dài, Gemini đang bận (429/503) | Bấm **Chạy lại**, hoặc tăng `EXTRACTION_TIMEOUT_MINUTES` |
+| “Không đọc được nguồn” | Trang chặn tải tự động, PDF là ảnh quét | Tải trang về thành PDF rồi gửi file |
+| Không duyệt được, báo thiếu thông tin | Nguồn không ghi hạn nộp, tài trợ hoặc quốc gia | Điền ở mục **Thông tin nguồn không có**, Lưu, rồi duyệt lại |
+| Trạng thái “Đã duyệt” nhưng có nhãn **Chưa hiện cho sinh viên** | Bản duyệt cũ chưa nhập được vào database | Mở học bổng, điền phần còn thiếu, duyệt lại |
+| Sinh viên chưa thấy học bổng vừa duyệt | Trang sinh viên đang mở từ trước | Bấm nút tải lại dữ liệu hoặc tải lại trang |
+
 ## Học bổng do admin duyệt
 
-Học bổng được trích và duyệt bằng công cụ `scholarship_admin` (thư mục `D:\thanhtuyen\agents`), rồi đưa vào database bằng lệnh. Chạy trong `backend`:
+Cách thường dùng là duyệt trên trang Quản trị: bấm duyệt là học bổng lên website ngay (xem mục trên). Vẫn có thể trích và duyệt bằng dòng lệnh `scholarship_admin` (thư mục `D:\thanhtuyen\agents`), rồi đưa vào database bằng lệnh. Chạy trong `backend`:
 
 ```powershell
 # Một lần, cho database đã có dữ liệu. Chạy lại nhiều lần cũng không sao
@@ -107,7 +167,7 @@ Học bổng được trích và duyệt bằng công cụ `scholarship_admin` (
 
 ## Học bổng do sinh viên đề xuất
 
-Sinh viên bấm **Đề xuất học bổng** ở trang Học bổng, gửi link hoặc PDF. Backend lưu vào `scholarship_submissions` rồi gọi công cụ trích xuất của thư mục `agents` chạy nền, từng cái một. Học bổng chỉ lên trang sau khi quản trị viên kiểm tra nguồn, duyệt và chạy `import_scholarships` (xem `docs/admin_scholarships.md` trong `agents`).
+Sinh viên bấm **Đề xuất học bổng** ở trang Học bổng, gửi link hoặc PDF. Backend lưu vào `scholarship_submissions` rồi gọi hệ thống Multi-Agent của thư mục `agents` chạy nền, từng cái một (xem mục **Kết nối với hệ thống Multi-Agent**). Học bổng chỉ lên trang sau khi quản trị viên tự kiểm tra nguồn là thật và bấm duyệt trên trang Quản trị.
 
 - Mặc định tìm `agents` cạnh thư mục `antigravity` và dùng `agents/.venv`. Đặt ở chỗ khác thì thêm `AGENTS_DIR`, `AGENTS_PYTHON` vào `backend/.env`. Khóa Gemini vẫn nằm trong `agents/.env`.
 - Mỗi sinh viên gửi tối đa 5 học bổng một ngày. Link hoặc tệp trùng bị từ chối.

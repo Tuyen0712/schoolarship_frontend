@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Crisp custom scrollbars for academic dashboard feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Subtle academic quote bar */
+.evidence-quote {
+  position: relative;
+  border-left: 2.5px solid #3730a3;
+  background: linear-gradient(90deg, rgba(238, 242, 255, 0.55) 0%, rgba(248, 250, 252, 0.4) 100%);
+}
+
+/* Dark palette is scoped to the signed-in workspace. */
+[data-app-theme="dark"] { color-scheme: dark; color: #e2e8f0; background: #101923; }
+[data-app-theme="dark"] [class*="bg-white"],
+[data-app-theme="dark"] [class*="bg-[#F6F7F9]"] { background-color: #152231; }
+[data-app-theme="dark"] [class*="bg-ink-50"],
+[data-app-theme="dark"] [class*="bg-ink-100"] { background-color: #1d2c3d; }
+[data-app-theme="dark"] [class*="text-ink-9"],
+[data-app-theme="dark"] [class*="text-ink-8"],
+[data-app-theme="dark"] [class*="text-ink-7"] { color: #e2e8f0; }
+[data-app-theme="dark"] [class*="text-ink-6"],
+[data-app-theme="dark"] [class*="text-ink-5"],
+[data-app-theme="dark"] [class*="text-ink-4"] { color: #acbdcf; }
+[data-app-theme="dark"] [class*="border-ink-"],
+[data-app-theme="dark"] [class*="divide-ink-"] > :not([hidden]) ~ :not([hidden]) { border-color: #34465b; }
+[data-app-theme="dark"] [class*="bg-oxford-50"] { background-color: #303354; }
+[data-app-theme="dark"] [class*="text-oxford-"] { color: #c7d2fe; }
+[data-app-theme="dark"] input, [data-app-theme="dark"] select, [data-app-theme="dark"] textarea { color: #e2e8f0; background-color: #1d2c3d; }
+[data-app-theme="dark"] button:hover { filter: brightness(1.12); }

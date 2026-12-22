@@ -1,0 +1,21 @@
+import { ArrowUpRight, CheckCircle2, History, Send } from 'lucide-react';
+import { StudentProfile, Scholarship, PageId } from '../../types/scholarship';
+import { Avatar } from '../ui/Avatar';
+import { formatDateVN } from '../../utils/scoring';
+import { SuggestScholarship } from './SuggestScholarship';
+interface Props { profile: StudentProfile; accountEmail: string; scholarships: Scholarship[]; onNavigate: (page: PageId) => void; onOpenAssessment: (id: string) => void }
+export function PersonalProfileView({ profile, accountEmail, scholarships, onNavigate, onOpenAssessment }: Props) {
+  const submitted = scholarships.filter((scholarship) => scholarship.stage === 'submitted');
+  return <div className="space-y-6">
+    <section className="space-y-6 rounded-xl border border-ink-200 bg-white p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4"><div className="flex items-center gap-4"><Avatar name={profile.fullName} version={profile.avatarVersion} className="h-14 w-14 text-lg" /><div><h2 className="text-xl font-semibold">My Profile</h2><p className="mt-1 text-sm text-ink-500">Thông tin cá nhân đã lưu</p></div></div><button onClick={() => onNavigate('profile')} className="rounded-lg border border-ink-200 px-4 py-2 text-sm hover:bg-ink-50">Chỉnh sửa hồ sơ</button></div>
+      <dl className="grid gap-5 sm:grid-cols-2">{[['Họ và tên', profile.fullName], ['Email', accountEmail], ['Quốc tịch', profile.nationality], ['Ngày sinh', profile.birthDate ? formatDateVN(profile.birthDate) : 'Chưa cập nhật']].map(([label, value]) => <div key={label}><dt className="text-xs text-ink-500">{label}</dt><dd className="mt-1 break-words text-sm">{value || 'Chưa cập nhật'}</dd></div>)}</dl>
+    </section>
+    <section className="rounded-xl border border-ink-200 bg-white p-5 sm:p-6" aria-labelledby="submitted-history">
+      <div className="flex flex-wrap items-center justify-between gap-3"><h3 id="submitted-history" className="flex items-center gap-2 font-semibold"><History className="h-5 w-5 text-ink-500" /> Học bổng đã nộp <span className="rounded-full bg-ink-100 px-2 py-0.5 text-xs text-ink-600">{submitted.length}</span></h3><button onClick={() => onNavigate('deadlines')} className="text-sm font-medium text-oxford-700 hover:underline">Theo dõi đơn ứng tuyển</button></div>
+      <p className="mt-2 text-xs leading-relaxed text-ink-500">Các học bổng bạn đã đánh dấu “Đã nộp” trong My Applications.</p>
+      {submitted.length === 0 ? <div className="mt-5 rounded-lg bg-ink-50 p-6 text-center"><p className="text-sm text-ink-600">Bạn chưa đánh dấu học bổng nào là đã nộp.</p><button onClick={() => onNavigate('scholarships')} className="mt-3 text-sm font-medium text-oxford-700 underline">Khám phá học bổng</button></div> : <ul className="mt-4 divide-y divide-ink-100">{submitted.map((scholarship) => <li key={scholarship.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div className="min-w-0 flex-1"><button onClick={() => onOpenAssessment(scholarship.id)} className="text-left text-sm font-semibold text-ink-900 hover:underline">{scholarship.name}</button><p className="mt-1 text-xs text-ink-500">{scholarship.organization} · {scholarship.country}</p></div><div className="flex items-center gap-4"><span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />Đã nộp</span><button onClick={() => onOpenAssessment(scholarship.id)} className="inline-flex items-center gap-1 text-xs font-medium text-oxford-700 hover:underline">Chi tiết<ArrowUpRight className="h-4 w-4" /></button></div></li>)}</ul>}
+    </section>
+    <section className="space-y-4 rounded-xl border border-ink-200 bg-white p-5 sm:p-6" aria-labelledby="suggestion-history"><div><h3 id="suggestion-history" className="flex items-center gap-2 font-semibold"><Send className="h-5 w-5 text-ink-500" /> Học bổng đã đề xuất</h3><p className="mt-2 text-xs text-ink-500">Theo dõi trạng thái tiếp nhận, xét duyệt và đăng tải các đề xuất của bạn.</p></div><SuggestScholarship historyOnly knownIds={scholarships.map((scholarship) => scholarship.id)} onOpenAssessment={onOpenAssessment} /></section>
+  </div>;
+}
